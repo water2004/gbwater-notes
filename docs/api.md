@@ -137,4 +137,13 @@ Unicode 字符区间，起点包含、终点排除。找不到可靠位置时省
 |---|---|---|
 | GET | `/api/health` | 存活检查 |
 | POST | `/api/public/note-view` | 提交 `{id}` 记录公开笔记浏览量，成功返回 `202` 和 `{ok}` |
+| GET | `/api/public/note-view?id=…` | 读取一篇公开笔记的累计浏览量，返回 `{views}` |
 | GET | `/api/public/popular-notes` | 返回 `{notes}`，可传 `limit`，默认 6、最多 20 |
+| GET | `/api/admin/reading-stats` | 读取区间阅读趋势和笔记排行。支持 `days=1/7/30/90`（1 为数据库当天，默认 30），或包含起止两天的 `from`、`to` 日期。可按 `category`、`course` 筛选 |
+| GET | `/api/public/comments` | 游客可读，传 `noteId` 和可选的 `before` 游标或 `focus` 评论 ID。首页返回总数和定位所需的讨论 |
+| GET | `/api/public/comments/{id}/replies` | 传 `noteId` 和可选的 `after` 游标，按时间读取指定主帖的回复 |
+| GET | `/api/public/comments/{id}` | 将可公开访问的评论定位到笔记 ID |
+| POST | `/api/me/comments` | 登录后提交 `{noteId, body, requestId?, replyTo?}`。正文为 1 至 2000 个字符的纯文本，同一账号重试相同请求 ID 只发一条 |
+| PATCH / DELETE | `/api/me/comments/{id}` | 作者使用 `{body}` 编辑或撤回自己的评论 |
+| GET | `/api/admin/comments` | 按 `title`、`noteId`、`author`、`state`、`from`、`to` 筛选，用 `before` 翻页 |
+| PATCH | `/api/admin/comments/{id}` | 管理员提交 `{hidden, reason?}` 隐藏或恢复评论。隐藏时须填写原因 |

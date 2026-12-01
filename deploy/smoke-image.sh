@@ -41,6 +41,8 @@ export GBWATER_DOCKER_GATEWAY
 docker compose up -d --wait --wait-timeout 150
 test -s frontend/login/index.html
 test -s frontend/admin/editor/index.html
+test -s frontend/admin/comments/index.html
+test -s frontend/admin/reading-stats/index.html
 test -s frontend/favicon.svg
 grep -qF '/mypdf/favicon.svg' frontend/login/index.html
 grep -qF '/mypdf/assets/' frontend/login/index.html

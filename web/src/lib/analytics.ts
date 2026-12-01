@@ -1,4 +1,5 @@
-import { api, apiUrl } from '@/lib/api'
+import { ref, watch } from 'vue'
+import { api } from '@/lib/api'
 
 export interface PopularNote {
   id: string
@@ -19,7 +20,7 @@ export async function getPopularNotes(limit = 6) {
   return response.notes
 }
 
-export function trackNoteView(noteId: string) {
+async function trackNoteView(noteId: string) {
   if (!noteId || attempted.has(noteId)) return
   const key = `gbwater-note-view:${noteId}`
   try {
@@ -27,19 +28,29 @@ export function trackNoteView(noteId: string) {
   } catch (_) { /* A memory guard still prevents duplicate mounts. */ }
   attempted.add(noteId)
   try { sessionStorage.setItem(key, '1') } catch (_) { /* Storage can be unavailable in private contexts. */ }
-  const body = JSON.stringify({ id: noteId })
-  const url = apiUrl('/public/note-view')
-  if (navigator.sendBeacon) {
-    const accepted = navigator.sendBeacon(url, new Blob([body], { type: 'application/json' }))
-    if (accepted) return
-  }
-  fetch(url, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
-    credentials: 'same-origin', keepalive: true,
-  }).then(response => {
-    if (!response.ok) throw new Error(`Note view failed: ${response.status}`)
-  }).catch(() => {
+  try {
+    await api('/public/note-view', { method: 'POST', json: { id: noteId }, keepalive: true })
+  } catch {
     attempted.delete(noteId)
     try { sessionStorage.removeItem(key) } catch (_) { /* Nothing else to clean up. */ }
-  })
+  }
+}
+
+export const formatViews = new Intl.NumberFormat('zh-CN').format
+
+export function useNoteViews(noteID: () => string | undefined, record = false) {
+  const views = ref<number>()
+  watch(noteID, async (id, _, onCleanup) => {
+    views.value = undefined
+    if (!id) return
+    const request = new AbortController()
+    onCleanup(() => request.abort())
+    if (record) await trackNoteView(id)
+    if (request.signal.aborted) return
+    try {
+      const result = await api<{ views: number }>(`/public/note-view?${new URLSearchParams({ id })}`, { signal: request.signal })
+      if (!request.signal.aborted) views.value = result.views
+    } catch { /* The count is optional on public pages. */ }
+  }, { immediate: true })
+  return views
 }

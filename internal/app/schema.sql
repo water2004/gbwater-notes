@@ -92,6 +92,56 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_idx ON users (lower(email));
 CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_idx ON users (lower(username));
 
+CREATE TABLE IF NOT EXISTS note_comments (
+    id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    note_id       TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    author_id     TEXT REFERENCES users(id) ON DELETE SET NULL,
+    thread_id     BIGINT REFERENCES note_comments(id) ON DELETE CASCADE,
+    reply_to_id   BIGINT REFERENCES note_comments(id) ON DELETE CASCADE,
+    request_id    TEXT,
+    body          TEXT NOT NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    edited_at     TIMESTAMPTZ,
+    withdrawn_at  TIMESTAMPTZ,
+    hidden_at     TIMESTAMPTZ,
+    hidden_reason TEXT NOT NULL DEFAULT '',
+    CONSTRAINT note_comments_content_check CHECK (
+        (withdrawn_at IS NULL AND char_length(body) BETWEEN 1 AND 2000)
+        OR (withdrawn_at IS NOT NULL AND body = '')
+    )
+);
+
+ALTER TABLE note_comments
+    ADD COLUMN IF NOT EXISTS thread_id BIGINT REFERENCES note_comments(id) ON DELETE CASCADE,
+    ADD COLUMN IF NOT EXISTS reply_to_id BIGINT REFERENCES note_comments(id) ON DELETE CASCADE,
+    ADD COLUMN IF NOT EXISTS request_id TEXT,
+    ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS withdrawn_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS hidden_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS hidden_reason TEXT NOT NULL DEFAULT '';
+
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'note_comments'::regclass AND conname = 'note_comments_body_check') THEN
+        ALTER TABLE note_comments DROP CONSTRAINT note_comments_body_check,
+            ADD CONSTRAINT note_comments_content_check CHECK (
+                (withdrawn_at IS NULL AND char_length(body) BETWEEN 1 AND 2000)
+                OR (withdrawn_at IS NOT NULL AND body = '')
+            );
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'note_comments'::regclass AND conname = 'note_comments_author_id_fkey' AND confdeltype = 'c') THEN
+        ALTER TABLE note_comments ALTER COLUMN author_id DROP NOT NULL,
+            DROP CONSTRAINT note_comments_author_id_fkey,
+            ADD CONSTRAINT note_comments_author_id_fkey FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE SET NULL;
+    END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS note_comments_note_idx ON note_comments(note_id, id DESC);
+CREATE INDEX IF NOT EXISTS note_comments_author_idx ON note_comments(author_id);
+CREATE INDEX IF NOT EXISTS note_comments_thread_idx ON note_comments(thread_id, id);
+CREATE INDEX IF NOT EXISTS note_comments_reply_idx ON note_comments(reply_to_id);
+CREATE UNIQUE INDEX IF NOT EXISTS note_comments_request_idx ON note_comments(author_id, request_id);
+
 -- 会话：只保存令牌的 SHA-256，原始令牌仅存在于浏览器 Cookie 中。
 CREATE TABLE IF NOT EXISTS user_sessions (
     token_hash   TEXT PRIMARY KEY,

@@ -1,6 +1,11 @@
 package app
 
-import "time"
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+)
 
 type PopularNote struct {
 	ID            string `json:"id"`
@@ -14,26 +19,34 @@ type PopularNote struct {
 	RecentViews   int64  `json:"recentViews"`
 }
 
-type CourseViews struct {
+type ReadingCourse struct {
 	Category      string `json:"category"`
 	CategoryTitle string `json:"categoryTitle"`
 	Course        string `json:"course"`
 	CourseSlug    string `json:"courseSlug"`
-	Views         int64  `json:"views"`
 }
 
 type DailyViews struct {
-	Date  time.Time `json:"date"`
-	Views int64     `json:"views"`
+	Date  string `json:"date"`
+	Views int64  `json:"views"`
 }
 
-type ReadingOverview struct {
-	TotalViews   int64         `json:"totalViews"`
-	RecentViews  int64         `json:"recentViews"`
-	ActiveNotes  int64         `json:"activeNotes"`
-	PopularNotes []PopularNote `json:"popularNotes"`
-	Courses      []CourseViews `json:"courses"`
-	Daily        []DailyViews  `json:"daily"`
+type ReadingRank struct {
+	ID    string `json:"id"`
+	Slug  string `json:"slug"`
+	Title string `json:"title"`
+	ReadingCourse
+	Views int64 `json:"views"`
+}
+
+type ReadingReport struct {
+	From    string          `json:"from"`
+	To      string          `json:"to"`
+	Today   string          `json:"today"`
+	Views   int64           `json:"views"`
+	Notes   []ReadingRank   `json:"notes"`
+	Courses []ReadingCourse `json:"courses"`
+	Daily   []DailyViews    `json:"daily"`
 }
 
 func (h *History) RecordNoteView(noteID string) (bool, error) {
@@ -45,6 +58,14 @@ func (h *History) RecordNoteView(noteID string) (bool, error) {
 	}
 	rows, err := result.RowsAffected()
 	return rows > 0, err
+}
+
+func (h *History) NoteViewCount(ctx context.Context, id string) (int64, error) {
+	var views int64
+	err := h.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(v.views), 0)
+		FROM notes n LEFT JOIN note_views v ON v.note_id = n.id
+		WHERE n.id = $1 AND n.draft = FALSE GROUP BY n.id`, id).Scan(&views)
+	return views, err
 }
 
 func (h *History) PopularNotes(limit int) ([]PopularNote, error) {
@@ -74,50 +95,70 @@ func (h *History) PopularNotes(limit int) ([]PopularNote, error) {
 	return notes, rows.Err()
 }
 
-func (h *History) ReadingOverview() (ReadingOverview, error) {
-	overview := ReadingOverview{PopularNotes: []PopularNote{}, Courses: []CourseViews{}, Daily: []DailyViews{}}
-	if err := h.db.QueryRow(`SELECT COALESCE(SUM(views), 0),
-		COALESCE(SUM(views) FILTER (WHERE viewed_on >= CURRENT_DATE - 6), 0),
-		COUNT(DISTINCT note_id) FROM note_views`).Scan(&overview.TotalViews, &overview.RecentViews, &overview.ActiveNotes); err != nil {
-		return overview, err
+func (h *History) ReadingReport(ctx context.Context, days int, from, to, category, course string) (ReadingReport, error) {
+	report := ReadingReport{Notes: []ReadingRank{}, Courses: []ReadingCourse{}, Daily: []DailyViews{}}
+	if err := h.db.QueryRowContext(ctx, `SELECT to_char(CURRENT_DATE, 'YYYY-MM-DD')`).Scan(&report.Today); err != nil {
+		return report, err
 	}
-	popular, err := h.PopularNotes(8)
-	if err != nil {
-		return overview, err
+	if from == "" {
+		today, err := time.Parse(time.DateOnly, report.Today)
+		if err != nil {
+			return report, err
+		}
+		from, to = today.AddDate(0, 0, 1-days).Format(time.DateOnly), report.Today
 	}
-	overview.PopularNotes = popular
-	rows, err := h.db.Query(`SELECT n.category, n.category_title, n.course, n.course_slug, SUM(v.views) AS views
-		FROM note_views v JOIN notes n ON n.id = v.note_id WHERE n.draft = FALSE
-		GROUP BY n.category, n.category_title, n.course, n.course_slug ORDER BY views DESC, n.course LIMIT 6`)
+	report.From, report.To = from, to
+	rows, err := h.db.QueryContext(ctx, `SELECT COALESCE(n.id, ''), COALESCE(MAX(n.slug), ''),
+		COALESCE(MAX(n.title), ''), COALESCE(MAX(n.category), ''), COALESCE(MAX(n.category_title), ''),
+		COALESCE(MAX(n.course), ''), COALESCE(MAX(n.course_slug), ''), COALESCE(to_char(v.viewed_on, 'YYYY-MM-DD'), ''),
+		SUM(v.views)::bigint
+		FROM note_views v JOIN notes n ON n.id = v.note_id
+		WHERE n.draft = FALSE AND v.viewed_on BETWEEN $1::date AND $2::date
+		  AND ($3 = '' OR n.category = $3) AND ($4 = '' OR n.course_slug = $4)
+		GROUP BY GROUPING SETS ((n.id), (v.viewed_on))
+		ORDER BY v.viewed_on, SUM(v.views) DESC, MAX(n.title), n.id`, from, to, category, course)
 	if err != nil {
-		return overview, err
+		return report, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var course CourseViews
-		if err := rows.Scan(&course.Category, &course.CategoryTitle, &course.Course, &course.CourseSlug, &course.Views); err != nil {
-			return overview, err
+		var note ReadingRank
+		var date string
+		if err := rows.Scan(&note.ID, &note.Slug, &note.Title, &note.Category, &note.CategoryTitle,
+			&note.Course, &note.CourseSlug, &date, &note.Views); err != nil {
+			return report, err
 		}
-		overview.Courses = append(overview.Courses, course)
+		if date != "" {
+			report.Views += note.Views
+			report.Daily = append(report.Daily, DailyViews{Date: date, Views: note.Views})
+		} else if note.Views > 0 {
+			report.Notes = append(report.Notes, note)
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return overview, err
+		return report, err
 	}
 	if err := rows.Close(); err != nil {
-		return overview, err
+		return report, err
 	}
-	daily, err := h.db.Query(`SELECT viewed_on, SUM(views) FROM note_views
-		WHERE viewed_on >= CURRENT_DATE - 13 GROUP BY viewed_on ORDER BY viewed_on`)
+	courses, err := h.db.QueryContext(ctx, `SELECT DISTINCT category, category_title, course, course_slug
+		FROM notes WHERE draft = FALSE`)
 	if err != nil {
-		return overview, err
+		return report, err
 	}
-	defer daily.Close()
-	for daily.Next() {
-		var day DailyViews
-		if err := daily.Scan(&day.Date, &day.Views); err != nil {
-			return overview, err
+	defer courses.Close()
+	for courses.Next() {
+		var item ReadingCourse
+		if err := courses.Scan(&item.Category, &item.CategoryTitle, &item.Course, &item.CourseSlug); err != nil {
+			return report, err
 		}
-		overview.Daily = append(overview.Daily, day)
+		report.Courses = append(report.Courses, item)
 	}
-	return overview, daily.Err()
+	slices.SortFunc(report.Courses, func(a, b ReadingCourse) int {
+		if result := strings.Compare(a.Category, b.Category); result != 0 {
+			return result
+		}
+		return strings.Compare(a.Course, b.Course)
+	})
+	return report, courses.Err()
 }

@@ -3,13 +3,14 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useHead } from '@unhead/vue'
 import AppIcon from '@/components/AppIcon.vue'
-import { trackNoteView } from '@/lib/analytics'
+import { formatViews, useNoteViews } from '@/lib/analytics'
 import { categoryName, coursePath, getNote, notePath, notesForCourse } from '@/lib/content'
 import { useReadingProgress } from '@/lib/progress'
 import { useRecentNotes } from '@/lib/recent'
 import { useFavorites } from '@/lib/favorites'
 import { session } from '@/lib/session'
 import NoteTocCard from '@/components/NoteTocCard.vue'
+import NoteComments from '@/components/NoteComments.vue'
 import StickyNoteCard from '@/components/StickyNoteCard.vue'
 import ContextMenu, { type MenuItem } from '@/components/ContextMenu.vue'
 import type { StickyNote } from '@/lib/annotations'
@@ -40,6 +41,8 @@ function parameter(value: unknown) {
 
 const note = computed(() => getNote(parameter(route.params.slug)))
 const id = computed(() => note.value?.id || '')
+const views = useNoteViews(() => id.value, true)
+const commentCount = ref<number>()
 const annotations = useNoteAnnotations(article, note, computed(() => body.value?.revision))
 const selection = annotations.selection
 const selectionColor = annotations.selectionColor
@@ -159,6 +162,7 @@ onMounted(() => {
   watch(id, async (_id, previousID, onCleanup) => {
     const current = note.value
     if (previousID !== undefined) {
+      commentCount.value = undefined
       annotations.reset()
       body.value = undefined
       activeHeading.value = ''
@@ -169,7 +173,6 @@ onMounted(() => {
       return
     }
     markRecent(current.id)
-    trackNoteView(current.id)
     markRead(current.id)
     if (body.value) return
 
@@ -226,7 +229,9 @@ onBeforeUnmount(() => {
             <div class="note-meta">
               <span><AppIcon name="clock" :size="15" />约 {{ note.readingMinutes }} 分钟</span>
               <span><AppIcon name="file" :size="15" />{{ note.characters }} 字</span>
+              <span v-if="views !== undefined"><AppIcon name="eye" :size="15" />{{ formatViews(views) }} 次阅读</span>
               <span>第 {{ currentIndex + 1 }} 篇，共 {{ courseNotes.length }} 篇</span>
+              <a class="text-link" href="#comments"><AppIcon name="message" :size="15" />{{ commentCount === undefined ? '评论' : `评论 ${formatViews(commentCount)}` }}</a>
             </div>
             <div class="note-actions" aria-label="阅读操作">
               <button :class="{ completed: completed.has(note.id) }" @click="toggleCompleted(note.id)">
@@ -278,6 +283,7 @@ onBeforeUnmount(() => {
             <span v-else />
             <RouterLink v-if="next" :to="notePath(next)" class="next"><span><small>下一篇</small><strong>{{ next.title }}</strong></span><AppIcon name="arrowRight" /></RouterLink>
           </nav>
+          <NoteComments v-if="!loadError" :key="note.id" :note-id="note.id" :article-ready="!loading && !!body" @count="commentCount = $event" />
           <div class="sticky-layer">
           <StickyNoteCard
             v-for="(item, index) in floatingStickyNotes"

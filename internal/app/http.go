@@ -154,7 +154,11 @@ func (s *Server) routes() {
 	// 公开内容接口
 	s.mux.HandleFunc("GET /api/search", s.requireUser(s.searchNotes))
 	s.mux.HandleFunc("POST /api/public/note-view", s.recordNoteView)
+	s.mux.HandleFunc("GET /api/public/note-view", s.noteViewCount)
 	s.mux.HandleFunc("GET /api/public/popular-notes", s.popularNotes)
+	s.mux.HandleFunc("GET /api/public/comments", s.publicComments)
+	s.mux.HandleFunc("GET /api/public/comments/{id}", s.commentLocation)
+	s.mux.HandleFunc("GET /api/public/comments/{id}/replies", s.commentReplies)
 
 	// 账号：注册、登录、会话、找回密码
 	s.mux.HandleFunc("GET /api/auth/registration", s.registrationOptions)
@@ -175,6 +179,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PUT /api/me/favorites", s.requireUser(s.handleAddFavorite))
 	s.mux.HandleFunc("DELETE /api/me/favorites", s.requireUser(s.handleRemoveFavorite))
 	s.mux.HandleFunc("POST /api/me/favorites/merge", s.requireUser(s.handleMergeFavorites))
+	s.mux.HandleFunc("POST /api/me/comments", s.requireUser(s.createComment))
+	s.mux.HandleFunc("PATCH /api/me/comments/{id}", s.requireUser(s.editComment))
+	s.mux.HandleFunc("DELETE /api/me/comments/{id}", s.requireUser(s.withdrawComment))
 
 	// 划线、书签与单篇便条
 	s.mux.HandleFunc("GET /api/me/annotations", s.requireUser(s.listAnnotations))
@@ -192,6 +199,9 @@ func (s *Server) routes() {
 
 	// 后台管理接口，统一使用 /api/auth/* 建立的会话
 	s.mux.HandleFunc("GET /api/admin/overview", s.requireAdmin(s.overview))
+	s.mux.HandleFunc("GET /api/admin/reading-stats", s.requireAdmin(s.readingReport))
+	s.mux.HandleFunc("GET /api/admin/comments", s.requireAdmin(s.adminComments))
+	s.mux.HandleFunc("PATCH /api/admin/comments/{id}", s.requireAdmin(s.moderateComment))
 	s.mux.HandleFunc("GET /api/admin/site-settings", s.requireAdmin(s.getSiteSettings))
 	s.mux.HandleFunc("PUT /api/admin/site-settings", s.requireAdmin(s.updateSiteSettings))
 	s.mux.HandleFunc("GET /api/admin/auth-policy", s.requireAdmin(s.getAuthPolicy))

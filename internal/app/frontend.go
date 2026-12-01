@@ -27,6 +27,8 @@ var accountPages = map[string]string{
 	"admin": "工作台", "admin/notes": "笔记管理", "admin/assets": "图床",
 	"admin/publish": "发布", "admin/settings": "站点设置", "admin/users": "用户管理",
 	"admin/security": "注册与安全", "admin/editor": "编辑笔记",
+	"admin/reading-stats": "阅读统计",
+	"admin/comments":      "评论管理",
 }
 
 type siteBundle struct {

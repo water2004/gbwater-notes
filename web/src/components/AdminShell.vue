@@ -20,9 +20,11 @@ const groups = [
     { id: 'home', to: '/admin', icon: 'dashboard', label: '工作台' },
     { id: 'notes', to: '/admin/notes', icon: 'file', label: '笔记' },
     { id: 'assets', to: '/admin/assets', icon: 'image', label: '图床' },
+    { id: 'comments', to: '/admin/comments', icon: 'message', label: '评论' },
   ] },
   { label: '站点', links: [
     { id: 'publish', to: '/admin/publish', icon: 'build', label: '发布' },
+    { id: 'reading-stats', to: '/admin/reading-stats', icon: 'chart', label: '阅读统计' },
     { id: 'settings', to: '/admin/settings', icon: 'settings', label: '站点设置' },
   ] },
   { label: '账号', links: [

@@ -2,7 +2,6 @@ package app
 
 import (
 	"testing"
-	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 )
@@ -29,14 +28,13 @@ func TestRecordNoteView(t *testing.T) {
 	}
 }
 
-func TestReadingOverview(t *testing.T) {
+func TestPopularNotes(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatal(err)
 	}
 	history := &History{db: db}
 	defer history.Close()
-	now := time.Now()
 	noteColumns := []string{"id", "slug", "title", "category", "category_title", "course", "course_slug", "views", "recent_views"}
 	mock.ExpectQuery(`SELECT n.id, n.slug`).WithArgs(6).WillReturnRows(sqlmock.NewRows(noteColumns).
 		AddRow("physics/量子力学/角动量", "jiao-dong-liang", "角动量", "physics", "物理", "量子力学", "quantum-mechanics", 12, 5))
@@ -45,22 +43,6 @@ func TestReadingOverview(t *testing.T) {
 		t.Fatalf("popular: %+v, %v", popular, err)
 	}
 
-	mock.ExpectQuery(`SELECT COALESCE\(SUM\(views\), 0\)`).WillReturnRows(sqlmock.NewRows([]string{"total", "recent", "active"}).AddRow(42, 9, 3))
-	mock.ExpectQuery(`SELECT n.id, n.slug`).WithArgs(8).WillReturnRows(sqlmock.NewRows(noteColumns).
-		AddRow("physics/量子力学/角动量", "jiao-dong-liang", "角动量", "physics", "物理", "量子力学", "quantum-mechanics", 30, 7))
-	mock.ExpectQuery(`SELECT n.category, n.category_title`).WillReturnRows(sqlmock.NewRows([]string{"category", "category_title", "course", "course_slug", "views"}).
-		AddRow("physics", "物理", "量子力学", "quantum-mechanics", 30))
-	mock.ExpectQuery(`SELECT viewed_on, SUM\(views\)`).WillReturnRows(sqlmock.NewRows([]string{"viewed_on", "views"}).AddRow(now, 9))
-	overview, err := history.ReadingOverview()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if overview.TotalViews != 42 || overview.RecentViews != 9 || overview.ActiveNotes != 3 || len(overview.PopularNotes) != 1 || len(overview.Courses) != 1 || len(overview.Daily) != 1 {
-		t.Fatalf("overview: %+v", overview)
-	}
-	if overview.Courses[0].Views != 30 || overview.Daily[0].Views != 9 {
-		t.Fatalf("overview values: %+v", overview)
-	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}

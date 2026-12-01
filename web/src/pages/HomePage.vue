@@ -1,17 +1,23 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useHead } from '@unhead/vue'
+import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
-import { getPopularNotes, type PopularNote } from '@/lib/analytics'
+import { formatViews, getPopularNotes, useNoteViews, type PopularNote } from '@/lib/analytics'
 import { categoryName, notePath, publishedNotes } from '@/lib/content'
 import { useRecentNotes } from '@/lib/recent'
 import { formatMinutes, siteSettings } from '@/lib/siteSettings'
+import { commentAnchor, locateComment } from '@/lib/comments'
 
 useHead({ title: () => `${siteSettings.brand.name} · ${siteSettings.home.subtitle}`, meta: [{ name: 'description', content: () => siteSettings.home.description }] })
 const recent = useRecentNotes()
 const popular = ref<PopularNote[]>([])
 const notesByID = new Map(publishedNotes.map(note => [note.id, note]))
+const route = useRoute()
+const router = useRouter()
+const commentLinkError = ref('')
 const featuredNote = ref(publishedNotes[0])
+const featuredViews = useNoteViews(() => featuredNote.value?.id)
 const shuffling = ref(false)
 const recentNotes = computed(recent.notes)
 const popularNotes = computed(() => {
@@ -28,17 +34,37 @@ function drawNote() {
   featuredNote.value = candidates[Math.floor(Math.random() * candidates.length)]
   shuffling.value = true
 }
-function formatNumber(value: number) { return new Intl.NumberFormat('zh-CN').format(value) }
 
 onMounted(() => {
   recent.loadRecent()
   drawNote()
   getPopularNotes(10).then(notes => { popular.value = notes }).catch(() => { /* Static reading remains available without analytics. */ })
 })
+
+watch(() => route.query.comment, async (id, _, onCleanup) => {
+  commentLinkError.value = ''
+  if (id == null) return
+  if (typeof id !== 'string' || !/^[1-9][0-9]{0,18}$/.test(id)) {
+    commentLinkError.value = '评论链接无效'
+    return
+  }
+  const request = new AbortController()
+  onCleanup(() => request.abort())
+  try {
+    const { noteId } = await locateComment(id, request.signal)
+    const note = notesByID.get(noteId)
+    if (request.signal.aborted) return
+    if (note) await router.replace({ path: notePath(note), hash: commentAnchor(id) })
+    else commentLinkError.value = '这篇笔记已不可用'
+  } catch (reason) {
+    if (!request.signal.aborted) commentLinkError.value = reason instanceof Error ? reason.message : '无法打开所链接的评论'
+  }
+}, { immediate: true })
 </script>
 
 <template>
   <div class="home-page">
+    <p v-if="commentLinkError" class="error-message comment-link-error" role="alert">{{ commentLinkError }}</p>
     <section class="hero">
       <div class="hero-ornament" aria-hidden="true">∑</div>
       <div class="hero-content">
@@ -57,7 +83,13 @@ onMounted(() => {
             <span class="hero-note-category">{{ categoryName(featuredNote.category, featuredNote.categoryTitle) }} · {{ featuredNote.course }}</span>
             <RouterLink :to="notePath(featuredNote)" class="hero-note-title"><strong>{{ featuredNote.title }}</strong></RouterLink>
             <span v-if="featuredNote.excerpt" class="hero-note-excerpt">{{ featuredNote.excerpt }}</span>
-            <div class="hero-note-meta"><span>{{ formatMinutes(siteSettings.home.minutesTemplate, featuredNote.readingMinutes) }}</span><RouterLink :to="notePath(featuredNote)">{{ siteSettings.home.readLabel }}<AppIcon name="arrowRight" :size="17" /></RouterLink></div>
+            <div class="hero-note-meta">
+              <div class="hero-note-stats">
+                <span>{{ formatMinutes(siteSettings.home.minutesTemplate, featuredNote.readingMinutes) }}</span>
+                <span v-if="featuredViews !== undefined"><AppIcon name="eye" :size="14" />{{ siteSettings.home.viewsTemplate.replace('{views}', formatViews(featuredViews)) }}</span>
+              </div>
+              <RouterLink :to="notePath(featuredNote)">{{ siteSettings.home.readLabel }}<AppIcon name="arrowRight" :size="17" /></RouterLink>
+            </div>
           </div>
         </Transition>
         <span class="hero-formula" aria-hidden="true">{{ categoryName(featuredNote.category, featuredNote.categoryTitle).slice(0, 1) }}</span>
@@ -76,7 +108,7 @@ onMounted(() => {
         <RouterLink v-for="(item, index) in popularNotes" :key="item.id" :to="notePath(item)" class="popular-note">
           <span class="popular-rank">{{ String(index + 1).padStart(2, '0') }}</span>
           <span class="popular-note-title"><small>{{ categoryName(item.category, item.categoryTitle) }} · {{ item.course }}</small><strong>{{ item.title }}</strong></span>
-          <span class="popular-note-meta">{{ siteSettings.home.viewsTemplate.replace('{views}', formatNumber(item.views)) }}<AppIcon name="arrowRight" :size="16" /></span>
+          <span class="popular-note-meta">{{ siteSettings.home.viewsTemplate.replace('{views}', formatViews(item.views)) }}<AppIcon name="arrowRight" :size="16" /></span>
         </RouterLink>
       </div>
     </section>

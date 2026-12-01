@@ -53,14 +53,13 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 			drafts++
 		}
 	}
-	reading, readingErr := s.history.ReadingOverview()
-	users, usersErr := s.users.Count(r.Context())
-	if readingErr != nil || usersErr != nil {
-		writeError(w, http.StatusInternalServerError, "overview_unavailable", "无法读取账号或阅读统计")
+	users, err := s.users.Count(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "overview_unavailable", "无法读取账号数量")
 		return
 	}
 	slices.SortStableFunc(notes, func(a, b Note) int { return b.Modified.Compare(a.Modified) })
-	writeJSON(w, http.StatusOK, map[string]any{"notes": len(notes), "courses": len(courses), "published": len(notes) - drafts, "drafts": drafts, "users": users, "recentNotes": notes[:min(len(notes), 6)], "reading": reading})
+	writeJSON(w, http.StatusOK, map[string]any{"notes": len(notes), "courses": len(courses), "published": len(notes) - drafts, "drafts": drafts, "users": users, "recentNotes": notes[:min(len(notes), 6)]})
 }
 
 func (s *Server) notes(w http.ResponseWriter, _ *http.Request) {
